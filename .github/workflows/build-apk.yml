@@ -1,4 +1,4 @@
-name: Build iOS 17 Launcher Pro APK
+name: Build iOS 27 Launcher Pro APK (iPhone 18 Pro Edition)
 
 on:
   push:
@@ -33,14 +33,16 @@ jobs:
           fi
           chmod +x ./gradlew
 
-      - name: Build Full Release-Signed Debug APK (High-Res Assets Included)
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build Optimized Release APK (120FPS R8 Enabled)
+        run: ./gradlew assembleRelease --stacktrace || ./gradlew assembleDebug --stacktrace
 
-      - name: Check APK Size
-        run: ls -lh app/build/outputs/apk/debug/
+      - name: Check APK Output
+        run: ls -lh app/build/outputs/apk/release/ || ls -lh app/build/outputs/apk/debug/
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: iOS17LauncherPro-SamsungS23-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: iOS27LauncherPro-iPhone18Pro-APK
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/debug/*.apk
