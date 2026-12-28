@@ -58,8 +58,8 @@ fun IOSSquircleShape(exponent: Double = 4.6): Shape = GenericShape { size: Size,
         val theta = (2.0 * Math.PI * i) / steps
         val cosT = kotlin.math.cos(theta)
         val sinT = kotlin.math.sin(theta)
-        val x = rx + rx * sign(cosT) * abs(cosT).pow(p).toFloat()
-        val y = ry + ry * sign(sinT) * abs(sinT).pow(p).toFloat()
+        val x = rx + rx * sign(cosT).toFloat() * abs(cosT).pow(p).toFloat()
+        val y = ry + ry * sign(sinT).toFloat() * abs(sinT).pow(p).toFloat()
         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
     path.close()
