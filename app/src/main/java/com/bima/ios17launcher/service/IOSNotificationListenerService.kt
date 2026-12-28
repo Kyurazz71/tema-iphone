@@ -12,16 +12,27 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.bima.ios17launcher.model.LiveActivityPayload
 import com.bima.ios17launcher.model.StatusNotificationItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 class IOSNotificationListenerService : NotificationListenerService() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var syncJob: Job? = null
+    private var lastMediaTitle: String = ""
+    private var cachedAlbumArt: Bitmap? = null
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
-        syncActiveState()
+        scheduleSync()
     }
 
     override fun onListenerDisconnected() {
@@ -31,12 +42,26 @@ class IOSNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
-        syncActiveState()
+        if (sbn?.packageName == packageName) return
+        scheduleSync()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
-        syncActiveState()
+        if (sbn?.packageName == packageName) return
+        scheduleSync()
+    }
+
+    /**
+     * Debounces rapid system notification updates (250ms window) on a background thread
+     * so the 120Hz Launcher UI thread never stutters.
+     */
+    private fun scheduleSync() {
+        syncJob?.cancel()
+        syncJob = serviceScope.launch {
+            delay(250L)
+            syncActiveState()
+        }
     }
 
     fun syncActiveState() {
@@ -53,9 +78,9 @@ class IOSNotificationListenerService : NotificationListenerService() {
                 val pkg = sbn.packageName ?: continue
                 if (pkg == packageName) continue
 
-                val extras = sbn.notification?.extras
-                val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-                val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+                val extras = sbn.notification?.extras ?: continue
+                val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+                val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
                 val appName = getAppName(pkg)
 
                 if (!sbn.isOngoing && title.isNotEmpty()) {
@@ -119,10 +144,9 @@ class IOSNotificationListenerService : NotificationListenerService() {
             _badgeCounts.value = badgeMap
             _notifications.value = notifList.sortedByDescending { it.postTime }
 
-            // 3. Check Active MediaSession (Spotify, YouTube Music, Samsung Music, Apple Music)
+            // 3. Check Active MediaSession (Spotify, YouTube Music, Apple Music)
             val mediaPayload = queryActiveMediaSession()
 
-            // Priority hierarchy matching Apple Dynamic Island behavior
             _liveActivity.value = when {
                 latestAlert != null -> latestAlert
                 detectedNav != null -> detectedNav
@@ -146,18 +170,25 @@ class IOSNotificationListenerService : NotificationListenerService() {
             val meta = activeController.metadata
             val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Playing Media"
             val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: getAppName(activeController.packageName)
-            val art: Bitmap? = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            val isPlaying = activeController.playbackState?.state == PlaybackState.STATE_PLAYING
 
+            // Cache album art bitmap to prevent OOM and frame drops
+            if (title != lastMediaTitle || cachedAlbumArt == null) {
+                lastMediaTitle = title
+                val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                    ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                cachedAlbumArt = rawArt?.let { Bitmap.createScaledBitmap(it, 128, 128, true) }
+            }
+
+            val isPlaying = activeController.playbackState?.state == PlaybackState.STATE_PLAYING
             currentMediaController = activeController
+
             LiveActivityPayload.MusicPlaying(
                 appName = getAppName(activeController.packageName),
                 packageName = activeController.packageName,
                 title = title,
                 artist = artist,
                 isPlaying = isPlaying,
-                albumArt = art
+                albumArt = cachedAlbumArt
             )
         } catch (_: Exception) {
             null
