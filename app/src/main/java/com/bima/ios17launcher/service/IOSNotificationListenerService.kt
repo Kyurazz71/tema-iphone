@@ -166,7 +166,7 @@ class IOSNotificationListenerService : NotificationListenerService() {
 
     private fun extractEta(title: String, text: String): String {
         val combined = "$title $text"
-        val regex = Regex("(\d+\s*(mnt|min|menit|km|m))", RegexOption.IGNORE_CASE)
+        val regex = Regex("(\\d+\\s*(mnt|min|menit|km|m))", RegexOption.IGNORE_CASE)
         return regex.find(combined)?.value ?: "Live"
     }
 
